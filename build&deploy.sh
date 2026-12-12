@@ -28,6 +28,7 @@ fi
 
 echo "build-deploy: deploying to Fly.io"
 fly deploy \
+  --env "BOT_VERSION=$BOT_VERSION" \
   --build-arg "VITE_BOT_VERSION=$BOT_VERSION"
 
 echo "build-deploy: done"

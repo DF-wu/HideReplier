@@ -5,7 +5,7 @@ swap_size_mb = 512
 
 # 應用程式終止設定
 kill_signal = "SIGINT"
-kill_timeout = 5
+kill_timeout = 45 # HTTP 排空 30 秒、MongoDB 關閉 10 秒，另留 5 秒緩衝
 
 [build]
   dockerfile = "Dockerfile"

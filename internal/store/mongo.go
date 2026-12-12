@@ -88,11 +88,18 @@ func (m *MongoStore) initCounter(ctx context.Context) error {
 		m.counterID = counter.ID
 		return nil
 	case err == mongo.ErrNoDocuments:
-		result, insertErr := m.counterCol.InsertOne(ctx, model.SerialCounter{Counter: 0})
-		if insertErr != nil {
-			return insertErr
+		// Two machines may both see an empty collection on first boot. Use
+		// the same key and never reset a counter another instance advanced.
+		const initialID = "serial"
+		_, err := m.counterCol.UpdateOne(ctx,
+			bson.M{"_id": initialID},
+			bson.M{"$setOnInsert": bson.M{"counter": 0}},
+			options.Update().SetUpsert(true),
+		)
+		if err != nil {
+			return err
 		}
-		m.counterID = result.InsertedID
+		m.counterID = initialID
 		return nil
 	default:
 		return err
@@ -141,7 +148,7 @@ func (m *MongoStore) StreamHistory(ctx context.Context, limit int64, fn func(mod
 		return m.recentHistory(ctx, limit, fn)
 	}
 
-	findOpts := options.Find().
+	findOpts := historyOptions().
 		SetSort(bson.D{{Key: "serialNumber", Value: 1}}).
 		SetBatchSize(historyBatchSize)
 
@@ -164,8 +171,19 @@ func (m *MongoStore) StreamHistory(ctx context.Context, limit int64, fn func(mod
 	return cursor.Err()
 }
 
+// Do not decode legacy credentials, IPs or untyped Java extras into public rows.
+func historyOptions() *options.FindOptions {
+	return options.Find().SetProjection(bson.M{
+		"timeStamp": 1, "serialNumber": 1,
+		"discordMessage.username": 1, "discordMessage.content": 1,
+		"discordMessage.avatar_url": 1, "discordMessage.tts": 1, "discordMessage.targetId": 1,
+		"discordMessage.extras.avatar_url": 1, "discordMessage.extras.color": 1,
+		"discordMessage.extras.imgUrl": 1, "discordMessage.extras.thumbnail": 1,
+	})
+}
+
 func (m *MongoStore) recentHistory(ctx context.Context, limit int64, fn func(model.StoreData) error) error {
-	findOpts := options.Find().
+	findOpts := historyOptions().
 		SetSort(bson.D{{Key: "serialNumber", Value: -1}}).
 		SetLimit(limit)
 

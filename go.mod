@@ -5,6 +5,7 @@ go 1.23.0
 require go.mongodb.org/mongo-driver v1.17.4
 
 require (
+	github.com/davecgh/go-spew v1.1.1 // indirect
 	github.com/golang/snappy v0.0.4 // indirect
 	github.com/klauspost/compress v1.16.7 // indirect
 	github.com/montanaflynn/stats v0.7.1 // indirect

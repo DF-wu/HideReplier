@@ -63,6 +63,24 @@ func TestResolveDiscordTargetAcceptsDefaultForLegacyWebhook(t *testing.T) {
 	}
 }
 
+func TestExplicitTargetsReplaceLegacyWebhook(t *testing.T) {
+	cfg := Config{
+		DiscordWebhook: "https://example.com/unused",
+		DiscordTargets: []DiscordTarget{
+			{ID: "main", Label: "Main", WebhookURL: "https://example.com/main"},
+			{ID: "other", Label: "Other", WebhookURL: "https://example.com/other"},
+		},
+	}
+	if _, err := cfg.ResolveDiscordTarget("default"); err == nil {
+		t.Fatal("unexpected route to an unlisted webhook")
+	}
+	targets := cfg.PublicDiscordTargets()
+	defaultTarget, err := cfg.ResolveDiscordTarget("")
+	if err != nil || !targets[0].Default || targets[1].Default || targets[0].ID != defaultTarget.ID {
+		t.Fatalf("public and actual default differ: %v, %v", targets, err)
+	}
+}
+
 func TestPublicDiscordTargetsRedactsWebhookURL(t *testing.T) {
 	cfg := Config{
 		DiscordTargets: []DiscordTarget{
