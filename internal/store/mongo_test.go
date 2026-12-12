@@ -19,7 +19,23 @@ func TestHistoryUsesPublicProjection(t *testing.T) {
 			if err := store.StreamHistory(context.Background(), limit, func(model.StoreData) error { return nil }); err != nil {
 				mt.Fatal(err)
 			}
-			projection := mt.GetStartedEvent().Command.Lookup("projection").Document()
+			cmd := mt.GetStartedEvent().Command
+			var projection bson.Raw
+			if limit > 0 {
+				pipeline := cmd.Lookup("pipeline").Array()
+				if pipeline.Lookup("0", "$sort", "serialNumber").AsInt64() != -1 ||
+					pipeline.Lookup("1", "$limit").AsInt64() != limit ||
+					pipeline.Lookup("3", "$sort", "serialNumber").AsInt64() != 1 ||
+					cmd.Lookup("cursor", "batchSize").AsInt64() != historyBatchSize {
+					mt.Fatalf("unexpected recent history query: %s", cmd)
+				}
+				projection = pipeline.Lookup("2", "$project").Document()
+			} else {
+				if cmd.Lookup("batchSize").AsInt64() != historyBatchSize || cmd.Lookup("sort", "serialNumber").AsInt64() != 1 {
+					mt.Fatalf("unexpected full history query: %s", cmd)
+				}
+				projection = cmd.Lookup("projection").Document()
+			}
 			for _, key := range []string{"posterIp", "discordMessage", "discordMessage.url", "discordMessage.extras", "discordMessage.extras.ip"} {
 				if projection.Lookup(key).Type != 0 {
 					mt.Fatalf("unexpected projection of %s", key)

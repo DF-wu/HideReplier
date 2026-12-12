@@ -36,7 +36,7 @@
 
 ### Response
 ```json
-"1.0.5"
+"1.1.0"
 ```
 
 ## 7. GET /HideBot/discord
@@ -71,6 +71,8 @@
 ```
 
 沒有資料時回傳 `[]`。串流開始前的查詢失敗回傳 `500 history_unavailable`；若寫出部分資料後中斷，狀態碼可能仍為 `200`，用戶端應捨棄不完整的 JSON。
+
+每台機器最多同時處理四個歷史串流。超出時回傳 `503 history_busy` 與 `Retry-After: 2`，請至少等兩秒後再查詢。此限制不適用於發文或健康檢查。
 
 ## 8. POST /HideBot/discord
 

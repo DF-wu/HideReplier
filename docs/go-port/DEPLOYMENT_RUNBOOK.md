@@ -18,6 +18,7 @@ Fly app secrets 必須包含 `MONGO_URI`，另需 `DC_WEBHOOK_URL`（單一頻�
 | `MONGO_DATABASE` | 預設 `DiscordBotHistoryDB`。測試環境必須使用隔離資料庫。 |
 | `STATIC_DIR` | Docker 映像檔設定為 `/app/static`。直接執行 Go 時預設為 `web/dist`，請先執行 `npm --prefix web run build`；本機若需要舊縮圖，請另外複製 `src/main/resources/static/thumbs` 至該目錄。 |
 | `GOMEMLIMIT` | Fly 上為 `192MiB`，保留部分容量給其他記憶體需求。 |
+| `GOMAXPROCS` | Fly 單一 shared CPU 設為 `1`，避免 Go 依宿主機核心數安排過多平行工作。 |
 
 `DISCORD_TARGETS` 用於部署到多個 Discord server/channel，格式如下：
 
@@ -63,8 +64,8 @@ PR 和測試不需要正式環境的憑證，也不會自行部署。以下只�
 
 1. 完成[本機測試](TEST_PLAN.md)，記下上一個可用的 Go 映像檔與設定，確認 `fly.toml` 的 app 名稱以及 Fly app secrets。
 2. 若舊資料或錯誤回應可能曾公開有效 webhook，先在 Discord 撤銷舊憑證，並更新相應的 Fly secret。新程式不會清除舊資料、備份或已發送的 Discord 訊息，須另行確認保留政策。
-3. 選擇其一：在 GitHub environment `hidedbot` 設定 `FLY_API_TOKEN`，手動執行 `Deploy to Fly.io` 並指定 `bot_version`；或在登入 Fly CLI、具備 Docker 的本機執行 `BOT_VERSION=1.0.5 bash './build&deploy.sh'`。腳本會實際部署，不可當成本機測試指令。
-4. 兩條路徑都將指定版本用於建置參數 `VITE_BOT_VERSION` 及執行期 `BOT_VERSION`，預設為 `1.0.5`。
+3. 選擇其一：在 GitHub environment `hidedbot` 設定 `FLY_API_TOKEN`，手動執行 `Deploy to Fly.io` 並指定 `bot_version`；或在登入 Fly CLI、具備 Docker 的本機執行 `BOT_VERSION=1.1.0 bash './build&deploy.sh'`。腳本會實際部署，不可當成本機測試指令。
+4. 兩條路徑都將指定版本用於建置參數 `VITE_BOT_VERSION` 及執行期 `BOT_VERSION`，預設為 `1.1.0`。
 5. 部署後檢查首頁、`/actuator/health`、`/HideBot/discord/version` 與 `/HideBot/discord/targets`。確認版本和頁面一致、頻道正確且沒有 webhook 欄位。送達與歷史寫入驗證請使用隔離環境。
 
 ## 6. 觀察項目

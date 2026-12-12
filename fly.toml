@@ -11,12 +11,12 @@ kill_timeout = 45 # HTTP 排空 30 秒、MongoDB 關閉 10 秒，另留 5 秒緩
   dockerfile = "Dockerfile"
 
 [build.args]
-  VITE_BOT_VERSION = "1.0.5"
+  VITE_BOT_VERSION = "1.1.0"
 
 # 環境變數設定區塊
 [env]
-  # 在此加入環境變數
-  BOT_VERSION="1.0.5"
+  BOT_VERSION="1.1.0"
+  GOMAXPROCS="1"
   # Go GC soft limit，留 ~60MB 給 OS / page cache；避免直接撞到 OOM。
   GOMEMLIMIT="192MiB"
 # 資源限制設定

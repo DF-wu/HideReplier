@@ -13,6 +13,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/DF-wu/HideReplier/internal/config"
@@ -30,15 +31,19 @@ const (
 	// the whole history is streamed, which stays memory-bounded.
 	maxHistoryLimit = 5000
 
+	// Slow readers retain Mongo batches. Leave capacity for posts on the 256MB VM.
+	maxHistoryStreams = 4
+
 	cacheImmutable = "public, max-age=31536000, immutable"
 	cacheStatic    = "public, max-age=86400"
 	cacheNone      = "no-cache"
 )
 
 type Handler struct {
-	config  config.Config
-	service *service.DiscordService
-	static  *staticHandler
+	config         config.Config
+	service        *service.DiscordService
+	static         *staticHandler
+	historyStreams atomic.Int32
 }
 
 // NewHandler wires the HTTP surface of the Go port around the Discord service
@@ -90,6 +95,13 @@ func (h *Handler) handleGetHistory(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", cacheNone)
+	if h.historyStreams.Add(1) > maxHistoryStreams {
+		h.historyStreams.Add(-1)
+		w.Header().Set("Retry-After", "2")
+		writeError(w, http.StatusServiceUnavailable, "history_busy", "too many active history requests")
+		return
+	}
+	defer h.historyStreams.Add(-1)
 
 	started := false
 	enc := json.NewEncoder(w)

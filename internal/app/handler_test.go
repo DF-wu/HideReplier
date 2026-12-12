@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/DF-wu/HideReplier/internal/config"
 	"github.com/DF-wu/HideReplier/internal/model"
@@ -223,6 +224,88 @@ func (h *historyStore) StreamHistory(_ context.Context, limit int64, fn func(mod
 
 func newHistoryHandler(store service.Store) *Handler {
 	return &Handler{service: service.NewDiscordService(config.Config{}, store)}
+}
+
+type slowHistoryStore struct {
+	historyStore
+	started chan struct{}
+	release chan struct{}
+}
+
+func (s *slowHistoryStore) StreamHistory(_ context.Context, _ int64, _ func(model.StoreData) error) error {
+	s.started <- struct{}{}
+	<-s.release
+	return nil
+}
+
+func TestHistoryStreamCapacity(t *testing.T) {
+	store := &slowHistoryStore{started: make(chan struct{}, 5), release: make(chan struct{})}
+	handler := newHistoryHandler(store)
+	done := make(chan *httptest.ResponseRecorder, 5)
+	request := func(path string) {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		done <- rec
+	}
+	t.Cleanup(func() { close(store.release) })
+	for range 4 {
+		go request("/HideBot/discord")
+		select {
+		case <-store.started:
+		case <-time.After(2 * time.Second):
+			t.Fatal("expected four active streams")
+		}
+	}
+
+	go request("/HideBot/discord?limit=1")
+	select {
+	case rec := <-done:
+		var body map[string]string
+		if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "2" ||
+			json.Unmarshal(rec.Body.Bytes(), &body) != nil || body["code"] != "history_busy" || body["error"] == "" {
+			t.Fatalf("unexpected busy response: %d %v %s", rec.Code, rec.Header(), rec.Body)
+		}
+	case <-store.started:
+		t.Fatal("unexpected fifth stream")
+	case <-time.After(2 * time.Second):
+		t.Fatal("busy request was queued")
+	}
+	for _, tt := range []struct {
+		method, path string
+		status       int
+	}{
+		{http.MethodGet, "/actuator/health", http.StatusOK},
+		{http.MethodGet, "/HideBot/discord/version", http.StatusOK},
+		{http.MethodGet, "/HideBot/discord?limit=-1", http.StatusBadRequest},
+		{http.MethodPost, "/HideBot/discord", http.StatusBadRequest},
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(tt.method, tt.path, nil))
+		if rec.Code != tt.status {
+			t.Fatalf("%s %s returned %d under load", tt.method, tt.path, rec.Code)
+		}
+	}
+	for range 4 {
+		store.release <- struct{}{}
+		if rec := <-done; rec.Code != http.StatusOK {
+			t.Fatalf("admitted request returned %d", rec.Code)
+		}
+	}
+	if active := handler.historyStreams.Load(); active != 0 {
+		t.Fatalf("capacity not released: %d active streams", active)
+	}
+}
+
+func TestHistoryCapacityReleasedAfterError(t *testing.T) {
+	store := &historyStore{err: errors.New("database unavailable")}
+	handler := newHistoryHandler(store)
+	for range 5 {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/HideBot/discord", nil))
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("expected database error, got %d", rec.Code)
+		}
+	}
 }
 
 func TestHistoryStreamsValidJSONArray(t *testing.T) {

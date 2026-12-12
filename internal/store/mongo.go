@@ -24,7 +24,7 @@ const (
 
 	// historyBatchSize bounds how many history rows the driver buffers from
 	// the cursor at a time while streaming GET /HideBot/discord.
-	historyBatchSize = 200
+	historyBatchSize = 32
 )
 
 type MongoStore struct {
@@ -138,21 +138,8 @@ func (m *MongoStore) InsertHistory(ctx context.Context, data model.StoreData) er
 }
 
 // StreamHistory hands history rows to fn in ascending serial-number order.
-//
-// With limit <= 0 the whole collection is streamed straight from the cursor,
-// so memory stays bounded by one batch regardless of collection size. With
-// limit > 0 only the newest `limit` rows are fetched (sorted descending on
-// the server, then reversed here), which is what a "recent posts" caller wants.
 func (m *MongoStore) StreamHistory(ctx context.Context, limit int64, fn func(model.StoreData) error) error {
-	if limit > 0 {
-		return m.recentHistory(ctx, limit, fn)
-	}
-
-	findOpts := historyOptions().
-		SetSort(bson.D{{Key: "serialNumber", Value: 1}}).
-		SetBatchSize(historyBatchSize)
-
-	cursor, err := m.historyCol.Find(ctx, bson.D{}, findOpts)
+	cursor, err := m.historyCursor(ctx, limit)
 	if err != nil {
 		return err
 	}
@@ -171,37 +158,27 @@ func (m *MongoStore) StreamHistory(ctx context.Context, limit int64, fn func(mod
 	return cursor.Err()
 }
 
-// Do not decode legacy credentials, IPs or untyped Java extras into public rows.
-func historyOptions() *options.FindOptions {
-	return options.Find().SetProjection(bson.M{
+func (m *MongoStore) historyCursor(ctx context.Context, limit int64) (*mongo.Cursor, error) {
+	// Do not decode legacy credentials, IPs or untyped Java extras into public rows.
+	projection := bson.M{
 		"timeStamp": 1, "serialNumber": 1,
 		"discordMessage.username": 1, "discordMessage.content": 1,
 		"discordMessage.avatar_url": 1, "discordMessage.tts": 1, "discordMessage.targetId": 1,
 		"discordMessage.extras.avatar_url": 1, "discordMessage.extras.color": 1,
 		"discordMessage.extras.imgUrl": 1, "discordMessage.extras.thumbnail": 1,
-	})
-}
-
-func (m *MongoStore) recentHistory(ctx context.Context, limit int64, fn func(model.StoreData) error) error {
-	findOpts := historyOptions().
-		SetSort(bson.D{{Key: "serialNumber", Value: -1}}).
-		SetLimit(limit)
-
-	cursor, err := m.historyCol.Find(ctx, bson.D{}, findOpts)
-	if err != nil {
-		return err
+	}
+	ascending := bson.D{{Key: "serialNumber", Value: 1}}
+	if limit <= 0 {
+		return m.historyCol.Find(ctx, bson.D{}, options.Find().
+			SetProjection(projection).SetSort(ascending).SetBatchSize(historyBatchSize))
 	}
 
-	var rows []model.StoreData
-	if err := cursor.All(ctx, &rows); err != nil {
-		return err
-	}
-
-	for i := len(rows) - 1; i >= 0; i-- {
-		if err := fn(rows[i]); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	// Read the index backwards to select the newest N, then return only that
+	// window in display order. Never materialize all N messages on the VM.
+	return m.historyCol.Aggregate(ctx, mongo.Pipeline{
+		{{Key: "$sort", Value: bson.D{{Key: "serialNumber", Value: -1}}}},
+		{{Key: "$limit", Value: limit}},
+		{{Key: "$project", Value: projection}},
+		{{Key: "$sort", Value: ascending}},
+	}, options.Aggregate().SetBatchSize(historyBatchSize))
 }
