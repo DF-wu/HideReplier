@@ -41,11 +41,6 @@ kill_timeout = 45 # HTTP 排空 30 秒、MongoDB 關閉 10 秒，另留 5 秒緩
     timeout = "5s"              # 超時時間
     path = "/actuator/health"   # 健康檢查路徑
 
-  # TLS 和 HTTP 處理設定
-  [[http_service.ports]]
-    handlers = ["tls", "http"]
-    port = 443                  # HTTPS 端口
-
   # 並發限制設定
   # 以 request 計數而非 connection：瀏覽器 keep-alive 會長時間佔住連線，
   # 以 connection 計數 20 條很容易在少數人同時開頁時就被 proxy 排隊。

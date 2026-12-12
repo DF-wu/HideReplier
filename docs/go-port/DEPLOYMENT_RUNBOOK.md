@@ -62,7 +62,7 @@ Fly app secrets 必須包含 `MONGO_URI`，另需 `DC_WEBHOOK_URL`（單一頻�
 
 PR 和測試不需要正式環境的憑證，也不會自行部署。以下只供獲授權的維運者在核准上線後操作：
 
-1. 完成[本機測試](TEST_PLAN.md)，記下上一個可用的 Go 映像檔與設定，確認 `fly.toml` 的 app 名稱以及 Fly app secrets。
+1. 完成[本機測試](TEST_PLAN.md)，記下上一個可用的 Go 映像檔與設定，確認 `fly.toml` 的 app 名稱以及 Fly app secrets。執行 `flyctl config validate --strict -a hidereplier`；使用 `[http_service]` 的 HTTP / HTTPS 預設連接埠與 `force_https`，不另設 `http_service.ports`。
 2. 若舊資料或錯誤回應可能曾公開有效 webhook，先在 Discord 撤銷舊憑證，並更新相應的 Fly secret。新程式不會清除舊資料、備份或已發送的 Discord 訊息，須另行確認保留政策。
 3. 選擇其一：在 GitHub environment `hidedbot` 設定 `FLY_API_TOKEN`，手動執行 `Deploy to Fly.io` 並指定 `bot_version`；或在登入 Fly CLI、具備 Docker 的本機執行 `BOT_VERSION=1.1.0 bash './build&deploy.sh'`。腳本會實際部署，不可當成本機測試指令。
 4. 兩條路徑都將指定版本用於建置參數 `VITE_BOT_VERSION` 及執行期 `BOT_VERSION`，預設為 `1.1.0`。
