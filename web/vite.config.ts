@@ -5,6 +5,7 @@ import { fileURLToPath, URL } from "node:url";
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [react()],
+  server: { proxy: { "/HideBot": "http://127.0.0.1:8082" } },
   resolve: {
     alias: [
       {

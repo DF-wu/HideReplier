@@ -1,15 +1,10 @@
-import { HTMLProps, ReactNode, useRef, useState } from "react";
+import { HTMLProps, ReactNode } from "react";
+import { toHTML } from "discord-markdown";
 import reactStringReplace from "react-string-replace";
 import { cm } from "../../utils/tailwindMerge";
 import { Embeded } from "../../types";
 import { Image } from "./Image";
 import { Mention } from "./Mention";
-
-let toHTML: ((source: string) => string) | undefined = undefined;
-void (async () => {
-  const dcMark = await import("discord-markdown");
-  toHTML = dcMark.toHTML;
-})();
 
 export type DiscordArticleProps = {
   trimColor?: string;
@@ -33,35 +28,22 @@ export function Article(props: DiscordArticleProps) {
     ...rest
   } = props;
 
-  const contentRef = useRef<HTMLDivElement>(null);
-  const [preferedWidth, setPreferedWidth] = useState<
-    { width: number } | undefined
-  >(undefined);
-
   const highlighted = highlightMentions(content);
 
   return (
     <div
       style={{
-        backgroundColor: trimColor,
+        borderLeftColor: trimColor,
       }}
       className={cm(
-        "text-[#F2F3F5] rounded",
-        "w-fit max-w-[min(516px,100%-1rem)] min-w-[min(318px,100%-1rem)]",
+        "text-[#F2F3F5] rounded border-l-4",
         className
       )}
       {...rest}
     >
-      <div
-        style={largeImage ? preferedWidth : undefined}
-        className={cm(
-          "bg-[#2B2D31] text-[14px] pl-3 pr-4 py-4 flex flex-col gap-4",
-          "h-full w-[100%-4px] relative left-1 rounded-r",
-          "break-all"
-        )}
-      >
+      <div className="bg-[#2B2D31] text-sm p-3 flex flex-col gap-4 rounded-r">
         <div className="flex flex-row gap-4 justify-between">
-          <div className="flex flex-col gap-2">
+          <div className="flex min-w-0 flex-col gap-2">
             {topTitle && <div className="font-semibold">{topTitle}</div>}
             {mainTitle && (
               <div className="font-semibold text-[16px] text-[#09F]">
@@ -69,7 +51,7 @@ export function Article(props: DiscordArticleProps) {
               </div>
             )}
             {content && (
-              <div ref={contentRef} className="text-[#ccc]">
+              <div className="text-[#ccc]">
                 {mapMarkdownToElement(highlighted)}
               </div>
             )}
@@ -89,20 +71,7 @@ export function Article(props: DiscordArticleProps) {
           </div>
           <Image url={smallImage} size="small" />
         </div>
-        {largeImage && (
-          <div>
-            <Image
-              onLoad={(e) => {
-                const img = e.target as HTMLImageElement;
-                const { width, height } = img.getBoundingClientRect();
-                if (width < height) return setPreferedWidth(undefined);
-                setPreferedWidth({ width: width + 28 });
-              }}
-              url={largeImage}
-              size="large"
-            />
-          </div>
-        )}
+        <Image url={largeImage} size="large" />
       </div>
     </div>
   );
@@ -113,7 +82,7 @@ export default Article;
 function mapMarkdownToElement(content: ReactNode[]): ReactNode[] {
   return content.map((c, i) => {
     if (typeof c !== "string") return c;
-    const mapped = toHTML?.(c);
+    const mapped = toHTML(c);
     if (!mapped) return c;
     return (
       <span key={`text-${i}`} dangerouslySetInnerHTML={{ __html: mapped }} />

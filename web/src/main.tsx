@@ -3,24 +3,15 @@ import ReactDOM from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { persistQueryClient } from "@tanstack/react-query-persist-client";
-import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persister";
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      cacheTime: 1000 * 60 * 60 * 24, // 24 hours
-    },
-  },
-});
-const localStoragePersister = createSyncStoragePersister({
-  storage: window.localStorage,
-});
+const queryClient = new QueryClient();
 
-persistQueryClient({
-  queryClient,
-  persister: localStoragePersister,
-});
+// Old builds persisted the IP lookup result in this app's query cache.
+try {
+  window.localStorage.removeItem("REACT_QUERY_OFFLINE_CACHE");
+} catch {
+  // Storage can be unavailable in private browsing.
+}
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
