@@ -2,7 +2,7 @@
 
 ## 1. 目標
 
-把現有專案從 Spring Boot 移植為 Go 專案，同時保留 API、資料、前端與 Fly.io 部署目標。
+Go 已取代 Spring Boot 成為 Fly.io 的正式執行環境。下列階段記錄移植範圍，後續升級仍須核對 API、既有 MongoDB 資料及前端版本。
 
 ## 2. 階段
 
@@ -19,18 +19,20 @@
 - 實作 `/actuator/health`
 
 ### Phase 4 — 靜態前端與資產
-- 提供 `src/main/resources/static/` 與 `thumbs/`
+- 正式環境使用 React/Vite 建置的 `web/dist`，只從 `src/main/resources/static/` 複製 `thumbs/`。請勿將 Java 版首頁當成正式前端。
 
 ### Phase 5 — 驗證
 - build/test
 - 成功/失敗 webhook 路徑
 - sandbox 瀏覽器驗證
 
-## 3. 移植原則
+## 3. 升級注意事項
 
-1. 先保留功能，再談優化。
-2. 不新增產品範圍。
-3. 所有外部行為變更需有文件與驗證支撐。
+1. 保留現有路徑、資料庫及集合名稱。確認 `Counter` 只有一筆正確的文件。若為空庫，Go 會以固定 ID 初始化；已有計數器則沿用原 ID。
+2. 先盤點歷史中可能存在的 IP 與 webhook URL。升級只改變公開欄位，不會重寫 MongoDB 或刪除已發送的 Discord 訊息。請事先輪替可能曝光的 webhook。
+3. API 用戶端移除對 `posterIp`、`extras.ip`、`responseCode` 的依賴。舊版送入的 `ip` 會被忽略。驗證與錯誤碼以 [API 規格](API_SPEC.md) 為準。
+4. 同步更新前後端。舊客戶端若將非 2xx 一律自動重試，請停用此行為。收到 `200` 代表 Discord 已確認，`historySaved: false` 只代表未能確認歷史寫入。
+5. 用隔離資料庫和模擬 webhook 執行[驗收案例](TEST_PLAN.md)。部署與回滾程序見[部署手冊](DEPLOYMENT_RUNBOOK.md)。
 
 ## 4. 完成條件
 

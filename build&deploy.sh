@@ -4,7 +4,7 @@ set -euo pipefail
 # Go is the primary runtime on this branch. Java/Spring Boot remains in src/ as
 # legacy code, but the production deploy path builds the Go binary and Vite UI.
 
-BOT_VERSION="${BOT_VERSION:-1.0.5}"
+BOT_VERSION="${BOT_VERSION:-1.1.0}"
 IMAGE_NAME="${IMAGE_NAME:-dfder/hidereplier}"
 
 echo "build-deploy: checking Go tests"
@@ -28,6 +28,7 @@ fi
 
 echo "build-deploy: deploying to Fly.io"
 fly deploy \
+  --env "BOT_VERSION=$BOT_VERSION" \
   --build-arg "VITE_BOT_VERSION=$BOT_VERSION"
 
 echo "build-deploy: done"

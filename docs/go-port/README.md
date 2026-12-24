@@ -1,18 +1,18 @@
 # Go Port Documentation Set
 
-本目錄收錄 Go 版本移植文件。Go runtime 現在是 `master` 的主要 production runtime；Java/Spring Boot legacy runtime 保留在 `legacy-java` 分支維護。
+Fly.io 使用 Go 服務與 React/Vite 前端。`master` 中的 Java/Spring Boot 程式碼僅供參考，舊版在 `legacy-java` 分支維護。本目錄以這個分支的實作為準，不代表變更已部署。
 
 ## 文件清單
 
-- `SRS.md`：Software Requirements Specification
-- `SDS.md`：Software Design Specification
-- `API_SPEC.md`：HTTP API 規格
-- `DATA_MODEL.md`：資料模型與持久化規格
-- `TEST_PLAN.md`：測試計畫與驗收方式
-- `DEPLOYMENT_RUNBOOK.md`：部署與營運文件
-- `MIGRATION_PLAN.md`：由 Java/Spring Boot 移植到 Go 的執行計畫
-- `RISK_REGISTER.md`：主要風險與因應策略
+- [需求規格](SRS.md)：發文、預覽、隱私與驗收標準。
+- [系統設計](SDS.md)：模組分工、請求流程與資源限制。
+- [HTTP API](API_SPEC.md)：欄位、回應範例與錯誤處理。
+- [資料模型](DATA_MODEL.md)：MongoDB 集合、流水號和舊紀錄。
+- [測試計畫](TEST_PLAN.md)：本機指令與驗收案例。
+- [部署手冊](DEPLOYMENT_RUNBOOK.md)：Fly.io 設定、檢查與回滾。
+- [移植紀錄](MIGRATION_PLAN.md)：Java 與 Go 的差異及升級注意事項。
+- [風險清單](RISK_REGISTER.md)：送達確認、秘密管理與容量限制。
 
-## 文件目的
+## 串接前須知
 
-這一組文件的目的是把現有 Spring Boot + MongoDB + 靜態前端的匿名回覆機器人，完整定義成一個可實作、可驗證、可部署的 Go 專案。後續 Go 程式碼必須以這些文件為準，而不是邊寫邊猜。
+匿名發文不代表私密傳訊。歷史 API 公開顯示訊息與媒體連結。發文回傳 `200` 表示 Discord 已收件，即使 `historySaved: false` 也不要重送。若遇到逾時、斷線或 `502`，先到目標頻道確認。

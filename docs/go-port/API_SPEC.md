@@ -21,7 +21,7 @@
 提供本地縮圖資產。
 
 ### Response
-- `200 image/svg+xml`
+- `200 image/svg+xml` 或 `200 image/gif`
 
 ## 5. GET /actuator/health
 
@@ -32,15 +32,19 @@
 
 ## 6. GET /HideBot/discord/version
 
+回傳伺服器的 `BOT_VERSION`。此端點與 `/targets` 均使用 `Cache-Control: no-cache`，再次使用前須向伺服器確認。
+
 ### Response
 ```json
-"1.0.5"
+"1.1.0"
 ```
 
 ## 7. GET /HideBot/discord
 
 ### Query
-- `limit` (optional): 只回傳最新 N 筆（仍依 `serialNumber` 升冪）。省略或 `all` 代表全部；最大 5000。
+- `limit`：只回傳最新 N 筆（仍依 `serialNumber` 升冪），超過 5000 則取 5000。省略、空字串、`0` 或 `all` 代表全部。負數或無法解析的值回傳 `400`。
+
+歷史查詢不需要登入，涵蓋所有頻道。舊紀錄中的 `posterIp`、`extras.ip`、`responseCode` 不會輸出；`discordMessage.url` 一律使用目前的公開 `HOST_URL`。此處只過濾欄位，不會改寫資料庫或遮蔽使用者自行寫入的訊息與連結。
 
 ### Response Shape
 ```json
@@ -53,24 +57,37 @@
       "url": "https://hidereplier.fly.dev/",
       "content": "...",
       "username": "...",
-      "tts": false,
       "targetId": "main",
       "extras": {
         "imgUrl": "...",
         "thumbnail": "...",
         "color": "8150271",
-        "avatar_url": "",
-        "ip": "127.0.0.1"
+        "avatar_url": ""
       },
       "avatarUrl": ""
-    },
-    "posterIp": "127.0.0.1",
-    "responseCode": null
+    }
   }
 ]
 ```
 
+沒有資料時回傳 `[]`。串流開始前的查詢失敗回傳 `500 history_unavailable`；若寫出部分資料後中斷，狀態碼可能仍為 `200`，用戶端應捨棄不完整的 JSON。
+
+每台機器最多同時處理四個歷史串流。超出時回傳 `503 history_busy` 與 `Retry-After: 2`，請至少等兩秒後再查詢。此限制不適用於發文或健康檢查。
+
 ## 8. POST /HideBot/discord
+
+以 `Content-Type: application/json` 送出單一物件，請求本體上限為 65,536 bytes。欄位長度以 UTF-16 編碼單位計算，與 JavaScript 的 `string.length` 相同。
+
+| 請求欄位 | 規則 |
+| --- | --- |
+| `username` | 必填。去除前後空白後長度須為 1 至 80。 |
+| `content` | 必填。不可全為空白，最多 4096，保留原始空白與換行。 |
+| `color` | 必填。六位十六進位 `#RRGGBB` 或 `RRGGBB`，可使用純黑。 |
+| `avatar_url`、`imgUrl`、`thumbnail` | 選填。留空或使用含主機名稱、不含帳號密碼的 HTTP 或 HTTPS 絕對網址。 |
+| `targetId` | 選填。省略或空字串使用預設頻道。未知 ID 不會改送其他頻道。 |
+| `tts` | 選填布林值，預設為 `false`。 |
+
+舊客戶端傳入的 `ip` 欄位會被忽略。伺服器依設定選擇 webhook，用戶端不需也不應傳送 webhook URL。
 
 ### Request Shape
 ```json
@@ -80,29 +97,51 @@
   "color": "#7c5cff",
   "avatar_url": "",
   "imgUrl": "https://i.imgur.com/zul9zzl.jpg",
-  "ip": "127.0.0.1",
-  "thumbnail": "http://127.0.0.1:18082/thumbs/01.svg",
+  "thumbnail": "",
   "targetId": "main"
 }
 ```
 
-### Success Response
-- `200 application/json`
+### 送達回應
+`200 application/json` 表示 Discord 已收件。回應包含正規化的訊息、預留的流水號與歷史寫入結果。顏色在 `extras` 內是十進位字串，在 Discord embed 則是整數。
 
-### Failure Response
-- `500 application/json` when webhook dispatch fails or server-side processing fails.
+```json
+{
+  "url": "https://hidereplier.fly.dev/",
+  "content": "hello",
+  "username": "ui-success",
+  "avatarUrl": "",
+  "targetId": "main",
+  "extras": {
+    "color": "8150271",
+    "avatar_url": "",
+    "imgUrl": "https://i.imgur.com/zul9zzl.jpg",
+    "thumbnail": ""
+  },
+  "serialNumber": 3599,
+  "historySaved": true
+}
+```
 
-### Notes
-- `color` must be normalized from hex string to base-10 string before persistence/forwarding.
-- `avatar_url` and `imgUrl` must follow the same parsed/normalized semantics used in preview.
-- `targetId` is optional. When omitted, the configured default Discord target is used.
-- webhook URLs are dispatch-only secrets and must not be returned from targets API or newly persisted history rows.
-- successful and failed submissions must not share the same persistence outcome.
+若 `historySaved` 為 `false`，表示歷史寫入未獲確認。**請勿重送**，否則頻道會收到重複訊息。流水號不保證連續。
+
+### 錯誤回應
+JSON 含 `code` 與 `error` 字串。用戶端請依狀態碼與 `code` 判斷，不要解析錯誤文字。
+
+| HTTP | `code` | 代表意義與處理方式 |
+| --- | --- | --- |
+| 400 | `invalid_body` | JSON 格式或欄位型別錯誤，或含多個 JSON 值。 |
+| 400 | `invalid_post` | 檢查名稱、內容、顏色及圖片網址。 |
+| 400 | `unknown_target` | 重新取得頻道清單，確認目標後再送。 |
+| 413 | `body_too_large` | 縮小請求本體，包括媒體網址。 |
+| 429 | `rate_limited` | Discord 限流。若有 `Retry-After` 標頭，至少等候指定秒數。 |
+| 502 | `delivery_unconfirmed` | 未能確認送達。與網路逾時或斷線相同，先查頻道，不要自動重送。 |
+| 503 | `store_unavailable` | 取號失敗，尚未呼叫 webhook，可稍後再試。 |
 
 ## 9. GET /HideBot/discord/targets
 
 ### Purpose
-提供前端可選的 Discord 發送目標清單。回應不可包含 webhook URL。
+只公開頻道的 `id`、`label` 與預設標記，不包含 webhook URL。若 `DISCORD_TARGETS` 未指定預設項目，第一個項目會標為 `default: true`。只有未配置清單且使用 `DC_WEBHOOK_URL` 時，服務才會產生 ID 為 `default` 的單一目標。
 
 ### Response Shape
 ```json

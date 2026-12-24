@@ -1,62 +1,73 @@
 # HideReplier
 
------------------
-**本repo code品質是黑歷史= =**
-**This repo code quality is not good for mental health. Don't see.**
+海大資工 Discord 社群的匿名回覆機器人。前端使用 React / Vite，Go 服務透過 Discord webhook 發文，並將送達的訊息存入 MongoDB。正式環境在 Fly.io，Java / Spring Boot 版本保留於 `legacy-java` 分支。
 
------------------
+[如何使用](#如何使用) · [本機試用](#本機試用) · [API 規格](docs/go-port/API_SPEC.md) · [部署手冊](docs/go-port/DEPLOYMENT_RUNBOOK.md) · [完整文件](docs/go-port/README.md)
 
+## 如何使用
 
-<!-- To be compatible with GitHub, you should maintain a table of content by yourself. Recommend to use markdown extension in vscode. -->
-- [HideReplier](#hidereplier)
-  - [building chain](#building-chain)
-  - [更新紀錄](#更新紀錄)
-  - [重要聲明](#重要聲明)
-  - [系統介紹](#系統介紹)
-  - [簡介](#簡介)
-  - [如何使用](#如何使用)
-    - [介面介紹](#介面介紹)
-      - [最新版介面](#最新版介面)
-      - [新版介面(DEP)](#新版介面dep)
-      - [舊版介面](#舊版介面)
-    - [圖片連結說明](#圖片連結說明)
-  - [進度](#進度)
-    - [Contribution](#contribution)
-  - [Star 趨勢（Star History）](#star-趨勢star-history)
+1. 核對「發送頻道」。即使只有一個頻道也會顯示名稱。頻道載入失敗時可以繼續編輯，按「重新載入」取得清單。
+2. 填寫機器人名稱和內容，選擇裝飾色。名稱最多 80、內容最多 4096 個 UTF-16 單位，部分符號會占兩個單位。內容會保留換行。
+3. 頭像、小圖和附圖可留空、使用圖片選擇器，或貼上可公開讀取的 HTTP(S) 圖片直連。建議使用 HTTPS，不接受含帳密的網址、相簿頁或 BBCode。Tenor 需在建置前設定 `VITE_TENOR_API_KEY`；所有 `VITE_*` 值都會公開，請勿放入 webhook 等機密。
+4. 在 Discord 預覽核對訊息，按「確認發送」再檢查頻道與內容。「取消」或 Esc 可返回編輯。按「送出」後，等待顯示結果與流水號。
 
----
-## building chain
-1. build the `web/` Vite frontend with bot version build args.
-2. run Go tests.
-3. build the Go server binary in the Docker multi-stage build (`-trimpath -ldflags "-s -w"`).
-4. package the Vite `dist/` output and local `thumbs/` assets into the runtime image, with `.gz` siblings precompressed for every text asset.
-5. deploy to Fly.io with the `Deploy to Fly.io` GitHub Actions workflow or `./build&deploy.sh` on a Fly-authenticated machine.
+**匿名不等於私密。** 訊息、名稱和圖片網址會出現在 Discord 及公開歷史 API。新版不主動查詢、附上或儲存發文者 IP，舊資料的 IP 和 webhook 也不經歷史 API 傳回。外部圖片、Tenor 與網路服務仍可能接觸連線資訊。請勿張貼個資或機密。
 
-### Runtime footprint
-The production VM is a single shared vCPU with 256MB RAM, so the server is tuned to do as little work per request as possible:
+![桌機版發文表單與即時預覽](img/composer.png)
 
-- `index.html` is held in memory; hashed `/assets/*` get a one-year immutable cache; precompressed `.gz` files are served as-is (no runtime gzip).
-- `GET /HideBot/discord` streams rows straight from the Mongo cursor (sorted server-side, indexed on `serialNumber`); `?limit=N` returns only the newest N.
-- Serial numbers are reserved with an atomic `$inc`, so posts run fully concurrently instead of queuing behind one global lock.
-- Mongo pool is capped at 8 connections, POST bodies at 64KB, and `GOMEMLIMIT` keeps the Go GC inside the VM budget.
-- The frontend no longer bundles all of highlight.js (the preview's markdown chunk went from ~910KB to ~41KB) and the Tenor picker loads only when its tab is opened.
+### 發送結果
 
-Fly deployment requires Fly app secrets for `MONGO_URI` and either `DC_WEBHOOK_URL` or `DISCORD_TARGETS`. The GitHub Actions path also requires a `FLY_API_TOKEN` secret in the `hidedbot` environment.
+- **已送達**：訊息和附圖欄位會清空，保留頻道、名稱、頭像與顏色。若顯示「歷史紀錄未儲存」，Discord 仍然已收件，請勿重送。
+- **無法確認是否已送達**：先查看指定的 Discord 頻道，避免重複發文。
+- **頻道已變更、輸入錯誤或限流**：依提示重新選擇、修正或稍後再試。失敗時草稿只留在目前頁面，重新整理或關閉分頁後不會保留。
 
-The Go version is the primary production runtime on `master`. The Java/Spring Boot runtime is preserved on the `legacy-java` branch for legacy maintenance, and the Java source still remains in `src/` on `master` for reference and compatibility work.
+## 本機試用
 
-## Discord targets
+使用 Go 1.23 以上、Node.js 22.12 以上、npm 和 Python 3。在專案根目錄執行：
 
-Production can route posts to one or more Discord server/channel webhooks by setting runtime secrets:
+```sh
+npm --prefix web ci
+python3 scripts/mock_api.py
+```
 
-- Single target: set `DC_WEBHOOK_URL`.
-- Multiple targets: set `DISCORD_TARGETS` to a JSON array of `{ "id", "label", "webhookUrl", "default" }` objects.
+另開終端機執行下列指令，前往 [本機頁面](http://127.0.0.1:5173)。Vite 將 `/HideBot` 代理至本機 8082。請確認該埠是模擬服務，測試時不需要真正的 webhook 或 MongoDB。
 
-The frontend reads `/HideBot/discord/targets` and shows a channel selector when more than one target is configured. Webhook URLs are never returned by that API.
+```sh
+npm --prefix web run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
 
+### 驗證
 
+```sh
+go test -race ./...
+go vet ./...
+npm --prefix web run lint
+npm --prefix web run build
+python3 scripts/verify_frontend.py
+```
+
+瀏覽器測試需安裝 Python Playwright、Chromium 並保持 Vite 運行。測試會攔截 API，不需另開模擬服務。詳細步驟見[測試計畫](docs/go-port/TEST_PLAN.md)。
+
+## 設定與部署
+
+- 真正發文需要 `MONGO_URI`，以及單一頻道的 `DC_WEBHOOK_URL` 或多頻道的 `DISCORD_TARGETS`。非空清單優先，格式和預設規則見[部署手冊](docs/go-port/DEPLOYMENT_RUNBOOK.md)。勿將機密放入前端或提交到 Git。
+- 本機建置前端後，可用隔離的測試設定執行 `go run ./cmd/server`。Go 預設讀取 `web/dist` 並監聽 8082，不能與模擬服務共用此埠。
+- Docker 多階段建置會打包前端、本地縮圖和預壓縮靜態資產。Fly.io 使用 1 shared CPU、256 MB 記憶體、8 條 MongoDB 池連線上限。健康檢查為 `GET /actuator/health`。
+- 正式部署需另行核准並手動執行 `Deploy to Fly.io` 或 `build&deploy.sh`。**不要將部署腳本當作測試指令**。舊資料或錯誤回應若曾公開有效 webhook，應輪替憑證；此次變更不會改寫舊資料、備份或 Discord 訊息。
+
+## 專案背景
+
+本專案起於 WBSE 期末專案，讓實名社群的成員也能匿名表達意見。請勿對正式服務進行壓力測試。歡迎回報問題與提出改善建議。
+
+[海大資工 Discord 邀請專案](https://github.com/DF-wu/NTOUCS_DiscordInvitationPage) · [早期課程簡報](https://docs.google.com/presentation/d/1bW8c_qMBIMk7MU57SnitGGbVtT4q9azKrPZhveccIRA/edit)
 
 ## 更新紀錄
+
+- v1.1.0：移除 IP 查詢與公開欄位、區分送達和歷史寫入結果、改進頻道確認與手機表單，修正關機時序和首次初始化流水號的競態。歷史查詢每批讀取 32 筆，每台機器最多同時處理四個歷史串流。
+
+<details>
+<summary>歷史版本（以下為當時行為）</summary>
+
 - Diet edition: v1.0.5
   - tuned for the 1 vCPU / 256MB Fly machine: precompressed assets with immutable caching, streamed history, atomic serial numbers, bounded pool and body sizes.
   - frontend markdown chunk 910KB -> 41KB; Tenor picker lazy-loaded.
@@ -111,95 +122,12 @@ The frontend reads `/HideBot/discord/targets` and shows a channel selector when 
 - v0.1
     - 世界的初始
 
-## 重要聲明
-- 系統仍在開發中，請不要惡意破壞或惡意測試 DDOS 或大量的request都是不允許的。
-- 請大家好好愛惜他 他會慢慢成長~~應該吧~~。
-- 歡迎開Issue或發PR給我。
+</details>
 
-## 系統介紹
-- ~~[機器人連結](https://hidedbot.herokuapp.com/)~~
-- ↑我怕她被幹壞，還是把連結存在dc吧。
-
-## 簡介
-- ~~首先 你要是國立臺灣海洋大學資工系相關人事 不然可以左轉了~~
-- 本專案是給 海大資工Discord群組使用
-    - [GitHub 連結~~請去按星星~~](https://github.com/DF-wu/NTOUCS_DiscordInvitationPage)
-    - ~~按完以後這個也要按~~
-- [期末報告投影片連結](https://docs.google.com/presentation/d/1bW8c_qMBIMk7MU57SnitGGbVtT4q9azKrPZhveccIRA/edit)
-    - 仍未更新成新版
-    - 做的hen爛 因為整個專案到demo前20分鐘才算是能拿上來講.....
-- 本機器人的開發動機：
-    1. ~~WBSE課程說要寫專案~~
-    2. 由於某資工系上Discord開了一個黑特區，很不巧的在這個群組中又是實名制，有時候無形的壓力會造成同學不敢抒發意見。因此開發一個可以匿名回覆的機器人
-    3. ~~本來想要做一個discord平台的關鍵字alertor，很遺憾的走偏了變成寫回覆機器人~~
-
-## 如何使用
-
-### 介面介紹
-
-
-#### 最新版介面
-+ heroku涼了，遷移平台
-+ 神說要換UI，於是有了新UI
-    + ![UI](img/image.png)
-
-#### 新版介面(DEP)
-- 神說要有UI，於是有了UI。
-- ~~有位朋友看不下去就生了新的UI出來了~~
-- 由於是期末個人專案，要說明一下新版UI不是我做的QQ
-- **可以及時渲染！！！！！**
-    - ![](https://i.imgur.com/q0gZLma.png)
-
-#### 舊版介面
-- ~~一圖流~~
-- ~~客家風格~~
-- 簡潔明了
-- ~~沒有時間寫css也不會寫....~~
-- ![](https://i.imgur.com/JPOJWJM.jpg)
-
-### 圖片連結說明
-- 必須是靜態連結
-    - 例如 `http://dfder.tw/87.jpg`
-- 為了方便大家使用，針對[Imgur圖床](https://imgur.com)實做了轉換器
-    - ~~迷之音：imgur很慢 94ㄌㄙ~~
-- 使用步驟：
-    1. 到imgur網站，點擊`new Post`![](https://i.imgur.com/rWKAPmW.jpg)
-    2. 照指示上傳圖片 ![](https://i.imgur.com/SF1xZF5.png)
-    3. 點`get share links`![](https://i.imgur.com/JQvCU3w.png)
-    4. 複製`BBcode`連結並貼到回覆機器人之圖片連結欄位裡面即可![](https://i.imgur.com/FTNzuEt.png )
-
-## 進度
-- TODO:
-    - [x] 歷史記錄功能
-    - [ ] 前端顯示歷史記錄
-    - [x] 歷史紀錄加入流水號
-    - [x] 固定輸出格式
-    - [x] ~~Color轉成java物件儲存~~
-    - [x] 統一轉為HEX color儲存
-    - [x] imgur平台圖片格式問題
-    - [x] 前端顯示ip地址資訊（地區、電信業者等）
-- TOFIX:
-    - [x] 時區修正
-    - [x] 把discord wehook的JSON annotation用java bean完整實做出來
-    - [x] 找宇得大大救援findAll 的問題
-- TOIMPROVE:
-    - [ ] 可由流水號產生獨立url 並嵌入message
-    - [ ] 改由後端負責ip相關資料解析
-    - [ ] 解決各種趕工造成的技術債
-    - [ ] 各種安全問題
-    - [x] ip位置
-    - [x] 把DiscordWebhook的功能完整做出來
-    - [ ] 在前端實做 完整Discordwebhook功能操作
-    - [ ] 多平台支援（Telegram等）
-    - [ ] yude對imgur有意見 說要自己架圖床
-    - [ ] ~~回想起一開始是要做alertor的初衷~~
-    - [ ] 把敏感資料如DB密碼或webhook密碼從git大海中移除
- 
-
-### Contribution
+## Contribution
 @k3kdude for the DiscordWebhook Java base concept implement
 @stanley2058 for the AMAZING web UI improvement.
-@penut85420 for cleaning up code and optimize the github README.md 
+@penut85420 for cleaning up code and optimize the github README.md
 
 ## Star 趨勢（Star History）
 

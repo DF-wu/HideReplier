@@ -12,7 +12,14 @@ type ReceivedPost struct {
 	Extras    map[string]string `json:"extras,omitempty" bson:"extras,omitempty"`
 }
 
-// IncomingPost matches the real frontend request body posted by index.js.
+// PostResult distinguishes successful delivery from best-effort history storage.
+type PostResult struct {
+	ReceivedPost
+	SerialNumber int  `json:"serialNumber"`
+	HistorySaved bool `json:"historySaved"`
+}
+
+// IncomingPost intentionally ignores the ip field from older clients.
 type IncomingPost struct {
 	Content   string `json:"content"`
 	Username  string `json:"username"`
@@ -20,7 +27,6 @@ type IncomingPost struct {
 	TTS       bool   `json:"tts"`
 	Color     string `json:"color"`
 	ImageURL  string `json:"imgUrl"`
-	IP        string `json:"ip"`
 	Thumbnail string `json:"thumbnail"`
 	TargetID  string `json:"targetId"`
 }
@@ -31,8 +37,6 @@ type StoreData struct {
 	TimeStamp      int64        `json:"timeStamp" bson:"timeStamp"`
 	SerialNumber   int          `json:"serialNumber" bson:"serialNumber"`
 	DiscordMessage ReceivedPost `json:"discordMessage" bson:"discordMessage"`
-	PosterIP       string       `json:"posterIp" bson:"posterIp"`
-	ResponseCode   *string      `json:"responseCode" bson:"responseCode,omitempty"`
 }
 
 // SerialCounter stores the current anonymous post serial number.
@@ -70,7 +74,7 @@ type DiscordEmbed struct {
 	Title       string          `json:"title,omitempty"`
 	Description string          `json:"description,omitempty"`
 	URL         string          `json:"url,omitempty"`
-	Color       int             `json:"color,omitempty"`
+	Color       int             `json:"color"`
 	Author      *EmbedAuthor    `json:"author,omitempty"`
 	Thumbnail   *EmbedThumbnail `json:"thumbnail,omitempty"`
 	Image       *EmbedImage     `json:"image,omitempty"`

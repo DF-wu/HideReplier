@@ -6,7 +6,7 @@ on:
       bot_version:
         description: Bot version shown by the frontend and webhook embeds
         required: false
-        default: 1.0.5
+        default: 1.1.0
 
 jobs:
   deploy:
@@ -23,5 +23,5 @@ jobs:
       - name: Deploy
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-          BOT_VERSION: ${{ inputs.bot_version }}
-        run: flyctl deploy --remote-only --build-arg "VITE_BOT_VERSION=${BOT_VERSION}"
+          BOT_VERSION: ${{ inputs.bot_version || '1.1.0' }}
+        run: flyctl deploy --remote-only --env "BOT_VERSION=${BOT_VERSION}" --build-arg "VITE_BOT_VERSION=${BOT_VERSION}"

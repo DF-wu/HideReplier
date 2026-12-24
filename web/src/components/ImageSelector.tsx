@@ -1,6 +1,5 @@
 import { Suspense, lazy, useState } from "react";
 import { cm } from "../utils/tailwindMerge";
-import { Image } from "./Discord/Image";
 import imageList from "../images.json";
 
 // gif-picker-react is only useful when a Tenor key is configured and the user
@@ -18,13 +17,15 @@ function BuiltInSelector(props: ImageSelectorImplProps) {
   return (
     <div className="flex justify-evenly flex-wrap p-2 max-h-80 overflow-auto">
       {imgList.map((img, i) => (
-        <div
+        <button
           key={i}
+          type="button"
+          aria-label={`圖片 ${i + 1}`}
           onClick={() => props.onImageSelected?.(img)}
           className="hover:bg-zinc-500 p-1 cursor-pointer rounded-sm min-w-[88px] min-h-[88px]"
         >
-          <Image url={img} size="small" />
-        </div>
+          <img src={img} loading="lazy" alt="" className="h-20 w-20 object-contain" />
+        </button>
       ))}
     </div>
   );
@@ -77,7 +78,7 @@ const tabs: ReadonlyArray<{
 }> = [
   {
     id: "built-in",
-    text: "Default",
+    text: "內建圖片",
   },
   {
     id: "tenor",
@@ -114,7 +115,7 @@ export function ImageSelector(props: ImageSelectorProps) {
   const [tab, setTab] = useState<ImageSelectorTab>("built-in");
   return (
     <div className="bg-zinc-700 rounded border-solid border border-zinc-600 shadow-lg">
-      <ImageSelectorTabs tab={tab} setTab={setTab} />
+      {import.meta.env.VITE_TENOR_API_KEY && <ImageSelectorTabs tab={tab} setTab={setTab} />}
       <div className="max-w-xs">{getSelector(tab, props.onImageSelected)}</div>
     </div>
   );

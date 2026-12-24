@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -20,14 +20,20 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if err := run(ctx); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(ctx context.Context) error {
 	cfg := config.Load()
 	if err := cfg.Validate(); err != nil {
-		log.Fatalf("invalid configuration: %v", err)
+		return fmt.Errorf("invalid configuration: %w", err)
 	}
 
 	mongoStore, err := store.NewMongoStore(ctx, cfg)
 	if err != nil {
-		log.Fatalf("failed to connect to mongodb: %v", err)
+		return fmt.Errorf("failed to connect to mongodb: %w", err)
 	}
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -41,7 +47,7 @@ func main() {
 
 	handler, err := app.NewHandler(cfg, discordService, os.DirFS(cfg.StaticDir))
 	if err != nil {
-		log.Fatalf("failed to initialize app (STATIC_DIR=%s): %v", cfg.StaticDir, err)
+		return fmt.Errorf("failed to initialize app (STATIC_DIR=%s): %w", cfg.StaticDir, err)
 	}
 
 	server := &http.Server{
@@ -54,17 +60,25 @@ func main() {
 		MaxHeaderBytes:    16 << 10,
 	}
 
-	go func() {
-		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if shutdownErr := server.Shutdown(shutdownCtx); shutdownErr != nil && !errors.Is(shutdownErr, http.ErrServerClosed) {
-			log.Printf("http shutdown error: %v", shutdownErr)
-		}
-	}()
-
 	log.Printf("HideReplier Go server listening on %s", cfg.ListenAddress())
-	if serveErr := server.ListenAndServe(); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
-		log.Fatalf("http server failed: %v", serveErr)
+	return serve(ctx, server)
+}
+
+// ListenAndServe returns when the listener closes, before active handlers
+// finish. Wait for Shutdown here so run keeps MongoDB open during the drain.
+func serve(ctx context.Context, server *http.Server) error {
+	stopped := make(chan error, 1)
+	go func() { stopped <- server.ListenAndServe() }()
+
+	select {
+	case err := <-stopped:
+		return fmt.Errorf("http server failed: %w", err)
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			return fmt.Errorf("http shutdown: %w", err)
+		}
+		return nil
 	}
 }
