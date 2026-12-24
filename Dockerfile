@@ -1,5 +1,5 @@
 # ---- frontend ---------------------------------------------------------------
-FROM node:20-alpine AS frontend-builder
+FROM node:24-alpine AS frontend-builder
 WORKDIR /web
 
 COPY web/package.json web/package-lock.json ./
@@ -11,7 +11,7 @@ ENV VITE_BOT_VERSION=${VITE_BOT_VERSION}
 RUN npm run build
 
 # ---- backend ----------------------------------------------------------------
-FROM golang:1.23-alpine AS builder
+FROM golang:1.26-alpine AS builder
 WORKDIR /app
 
 COPY go.mod go.sum ./
