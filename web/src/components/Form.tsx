@@ -38,7 +38,7 @@ export function Form({ post, options, loading, reload, sending, onChange, onConf
     }
     const fields = result.error.flatten().fieldErrors;
     setErrors(Object.fromEntries(Object.entries(fields).map(([key, values]) => [key, values[0]])));
-    event.currentTarget.querySelector<HTMLElement>(`[name="${result.error.issues[0].path[0]}"]`)?.focus();
+    event.currentTarget.querySelector<HTMLElement>(`[name="${String(result.error.issues[0].path[0])}"]`)?.focus();
   }
 
   return (

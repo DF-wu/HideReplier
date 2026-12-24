@@ -20,7 +20,7 @@
     "react-dom": "^18.2.0",
     "react-string-replace": "^1.1.1",
     "tailwind-merge": "^1.13.2",
-    "zod": "^3.21.4"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tanstack/eslint-plugin-query": "^4.29.9",
