@@ -1,47 +1,25 @@
-import { CSSProperties, ImgHTMLAttributes, SyntheticEvent } from "react";
-import { cm } from "../../utils/tailwindMerge";
-import { LazyLoadImage } from "react-lazy-load-image-component";
+import { useState } from "react";
 
-export type ImageSize = "large" | "small" | "avatar";
-
-export type ImageProps = {
+type ImageProps = {
   url?: string;
-  size: ImageSize;
-  onLoad?: (e: SyntheticEvent<HTMLImageElement, Event>) => void;
-  loading?: ImgHTMLAttributes<HTMLImageElement>["loading"];
+  size: "large" | "small" | "avatar";
 };
 
-const sizeMapping: Record<ImageSize, CSSProperties> = {
-  small: {
-    maxWidth: 80,
-    maxHeight: 80,
-    height: "fit-content",
-  },
-  large: {
-    maxWidth: 400,
-    maxHeight: 300,
-  },
-  avatar: {
-    width: 40,
-    height: 40,
-    objectFit: "cover",
-  },
+const sizes = {
+  avatar: "h-8 w-8 xs:h-10 xs:w-10 shrink-0 rounded-full object-cover",
+  large: "max-h-[300px] max-w-full rounded",
+  small: "max-h-20 max-w-[min(35%,80px)] self-start rounded",
 };
 
-export function Image(props: ImageProps) {
-  if (!props.url) return null;
-
+export function Image({ url, size }: ImageProps) {
+  const [failed, setFailed] = useState<string>();
+  if (!url) return null;
+  if (failed === url && size !== "avatar") {
+    return <span className="text-xs text-zinc-400">圖片無法載入</span>;
+  }
   return (
-    <LazyLoadImage
-      className={cm({
-        "rounded-[3px]": props.size !== "avatar",
-        "rounded-full": props.size === "avatar",
-      })}
-      style={{ ...sizeMapping[props.size] }}
-      src={props.url}
-      onLoadedData={props.onLoad}
-      loading={props.loading || "lazy"}
-      alt={props.url}
-    />
+    <img className={sizes[size]} src={failed === url ? "/icon.png" : url}
+      referrerPolicy="no-referrer" alt={size === "avatar" ? "頭像" : "附圖"}
+      onError={() => setFailed(url)} />
   );
 }

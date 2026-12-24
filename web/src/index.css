@@ -3,9 +3,38 @@
 @tailwind utilities;
 
 :root {
-  font-family: Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  @apply bg-zinc-900 text-zinc-50;
 }
 
-* {
-  margin: 0;
+@layer base {
+  h2 {
+    @apply flex items-center gap-2 mb-4 text-lg font-semibold;
+    overflow-wrap: anywhere;
+  }
+  h2 svg { @apply w-5 h-5 text-teal-300; }
+  label { @apply block mb-1.5 text-sm font-medium text-zinc-200; }
+  :focus-visible { @apply outline outline-2 outline-offset-2 outline-teal-300; }
+  dialog {
+    @apply m-auto max-w-[calc(100%-2rem)] w-[32rem] rounded-lg bg-[#313338] p-5 text-zinc-50 shadow-lg;
+    max-height: 90svh;
+  }
+  dialog::backdrop { background: rgb(0 0 0 / 65%); }
+  pre { white-space: pre-wrap; }
+  code { @apply bg-zinc-900 rounded px-1; }
+  [role="alert"], .notice-error { @apply text-sm text-rose-300; }
+  .notice-warning { @apply text-amber-300; }
+  .notice-success { @apply text-teal-300; }
+}
+
+@layer components {
+  .control {
+    @apply block w-full min-w-0 rounded-md border border-zinc-600 bg-zinc-800 px-3 py-2 text-zinc-100 placeholder:text-zinc-500 disabled:text-zinc-400;
+  }
+  input.control, select.control { @apply h-11; }
+  .control[aria-invalid="true"] { @apply border-rose-400; }
+  .primary {
+    @apply inline-flex justify-center items-center gap-2 rounded-md bg-teal-300 text-zinc-950 font-semibold px-5 py-3 hover:bg-teal-200 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
 }

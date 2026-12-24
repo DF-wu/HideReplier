@@ -5,18 +5,18 @@ swap_size_mb = 512
 
 # 應用程式終止設定
 kill_signal = "SIGINT"
-kill_timeout = 5
+kill_timeout = 45 # HTTP 排空 30 秒、MongoDB 關閉 10 秒，另留 5 秒緩衝
 
 [build]
   dockerfile = "Dockerfile"
 
 [build.args]
-  VITE_BOT_VERSION = "1.0.5"
+  VITE_BOT_VERSION = "1.1.0"
 
 # 環境變數設定區塊
 [env]
-  # 在此加入環境變數
-  BOT_VERSION="1.0.5"
+  BOT_VERSION="1.1.0"
+  GOMAXPROCS="1"
   # Go GC soft limit，留 ~60MB 給 OS / page cache；避免直接撞到 OOM。
   GOMEMLIMIT="192MiB"
 # 資源限制設定
@@ -40,11 +40,6 @@ kill_timeout = 5
     method = "GET"              # 檢查方法
     timeout = "5s"              # 超時時間
     path = "/actuator/health"   # 健康檢查路徑
-
-  # TLS 和 HTTP 處理設定
-  [[http_service.ports]]
-    handlers = ["tls", "http"]
-    port = 443                  # HTTPS 端口
 
   # 並發限制設定
   # 以 request 計數而非 connection：瀏覽器 keep-alive 會長時間佔住連線，

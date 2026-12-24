@@ -4,12 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 )
 
 type DiscordTarget struct {
 	ID         string `json:"id"`
 	Label      string `json:"label"`
-	WebhookURL string `json:"webhookUrl"`
+	WebhookURL string `json:"webhookUrl,omitempty"`
 	Default    bool   `json:"default,omitempty"`
 }
 
@@ -39,7 +40,7 @@ func Load() Config {
 		DiscordTargetsParseError: discordTargetsParseError,
 		MongoURI:                 os.Getenv("MONGO_URI"),
 		MongoDatabase:            getenv("MONGO_DATABASE", "DiscordBotHistoryDB"),
-		StaticDir:                getenv("STATIC_DIR", "src/main/resources/static"),
+		StaticDir:                getenv("STATIC_DIR", "web/dist"),
 	}
 }
 
@@ -49,20 +50,20 @@ func (c Config) Validate() error {
 		return fmt.Errorf("DISCORD_TARGETS is invalid JSON: %w", c.DiscordTargetsParseError)
 	}
 
-	if c.DiscordWebhook == "" && len(c.DiscordTargets) == 0 {
+	if strings.TrimSpace(c.DiscordWebhook) == "" && len(c.DiscordTargets) == 0 {
 		return fmt.Errorf("DC_WEBHOOK_URL or DISCORD_TARGETS is required")
 	}
 
 	seen := make(map[string]struct{}, len(c.DiscordTargets))
 	defaultCount := 0
 	for _, target := range c.DiscordTargets {
-		if target.ID == "" {
-			return fmt.Errorf("DISCORD_TARGETS contains a target without id")
+		if target.ID == "" || strings.TrimSpace(target.ID) != target.ID {
+			return fmt.Errorf("DISCORD_TARGETS contains an empty or untrimmed id")
 		}
-		if target.Label == "" {
+		if strings.TrimSpace(target.Label) == "" {
 			return fmt.Errorf("DISCORD_TARGETS target %q is missing label", target.ID)
 		}
-		if target.WebhookURL == "" {
+		if strings.TrimSpace(target.WebhookURL) == "" {
 			return fmt.Errorf("DISCORD_TARGETS target %q is missing webhookUrl", target.ID)
 		}
 		if _, ok := seen[target.ID]; ok {
@@ -90,65 +91,43 @@ func (c Config) ListenAddress() string {
 	return fmt.Sprintf("0.0.0.0:%s", c.Port)
 }
 
-func (c Config) ResolveDiscordTarget(id string) (DiscordTarget, error) {
-	if id != "" {
-		for _, target := range c.DiscordTargets {
-			if target.ID == id {
-				return target, nil
-			}
-		}
-
-		if id == "default" && c.DiscordWebhook != "" {
-			return DiscordTarget{
-				ID:         "default",
-				Label:      "Default Discord channel",
-				WebhookURL: c.DiscordWebhook,
-				Default:    true,
-			}, nil
-		}
-
-		return DiscordTarget{}, fmt.Errorf("unknown discord target %q", id)
-	}
-
-	for _, target := range c.DiscordTargets {
-		if target.Default {
-			return target, nil
-		}
-	}
-
+// Explicit targets replace the legacy webhook, including its "default" alias.
+func (c Config) activeTargets() []DiscordTarget {
 	if len(c.DiscordTargets) > 0 {
-		return c.DiscordTargets[0], nil
+		return c.DiscordTargets
 	}
-
-	return DiscordTarget{
+	if c.DiscordWebhook == "" {
+		return nil
+	}
+	return []DiscordTarget{{
 		ID:         "default",
 		Label:      "Default Discord channel",
 		WebhookURL: c.DiscordWebhook,
 		Default:    true,
-	}, nil
+	}}
+}
+
+func (c Config) ResolveDiscordTarget(id string) (DiscordTarget, error) {
+	targets := c.activeTargets()
+	for _, target := range targets {
+		if target.ID == id || (id == "" && target.Default) {
+			return target, nil
+		}
+	}
+	if id == "" && len(targets) > 0 {
+		return targets[0], nil
+	}
+	return DiscordTarget{}, fmt.Errorf("unknown discord target %q", id)
 }
 
 func (c Config) PublicDiscordTargets() []DiscordTarget {
-	if len(c.DiscordTargets) > 0 {
-		targets := make([]DiscordTarget, len(c.DiscordTargets))
-		for i, target := range c.DiscordTargets {
-			target.WebhookURL = ""
-			targets[i] = target
-		}
-		return targets
+	selected, _ := c.ResolveDiscordTarget("")
+	targets := c.activeTargets()
+	public := make([]DiscordTarget, len(targets))
+	for i, target := range targets {
+		public[i] = DiscordTarget{ID: target.ID, Label: target.Label, Default: target.ID == selected.ID}
 	}
-
-	if c.DiscordWebhook == "" {
-		return nil
-	}
-
-	return []DiscordTarget{
-		{
-			ID:      "default",
-			Label:   "Default Discord channel",
-			Default: true,
-		},
-	}
+	return public
 }
 
 func loadDiscordTargets() ([]DiscordTarget, error) {

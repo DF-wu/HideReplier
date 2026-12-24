@@ -13,6 +13,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/DF-wu/HideReplier/internal/config"
@@ -30,15 +31,19 @@ const (
 	// the whole history is streamed, which stays memory-bounded.
 	maxHistoryLimit = 5000
 
+	// Slow readers retain Mongo batches. Leave capacity for posts on the 256MB VM.
+	maxHistoryStreams = 4
+
 	cacheImmutable = "public, max-age=31536000, immutable"
 	cacheStatic    = "public, max-age=86400"
 	cacheNone      = "no-cache"
 )
 
 type Handler struct {
-	config  config.Config
-	service *service.DiscordService
-	static  *staticHandler
+	config         config.Config
+	service        *service.DiscordService
+	static         *staticHandler
+	historyStreams atomic.Int32
 }
 
 // NewHandler wires the HTTP surface of the Go port around the Discord service
@@ -62,10 +67,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/actuator/health" && r.Method == http.MethodGet:
 		writeJSON(w, http.StatusOK, model.HealthResponse{Status: "UP"})
 	case r.URL.Path == "/HideBot/discord/version" && r.Method == http.MethodGet:
-		w.Header().Set("Cache-Control", cacheStatic)
+		w.Header().Set("Cache-Control", cacheNone)
 		writeJSON(w, http.StatusOK, h.service.GetVersion())
 	case r.URL.Path == "/HideBot/discord/targets" && r.Method == http.MethodGet:
-		w.Header().Set("Cache-Control", cacheStatic)
+		w.Header().Set("Cache-Control", cacheNone)
 		writeJSON(w, http.StatusOK, h.config.PublicDiscordTargets())
 	case r.URL.Path == "/HideBot/discord" && r.Method == http.MethodGet:
 		h.handleGetHistory(w, r)
@@ -90,6 +95,13 @@ func (h *Handler) handleGetHistory(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", cacheNone)
+	if h.historyStreams.Add(1) > maxHistoryStreams {
+		h.historyStreams.Add(-1)
+		w.Header().Set("Retry-After", "2")
+		writeError(w, http.StatusServiceUnavailable, "history_busy", "too many active history requests")
+		return
+	}
+	defer h.historyStreams.Add(-1)
 
 	started := false
 	enc := json.NewEncoder(w)
@@ -108,12 +120,12 @@ func (h *Handler) handleGetHistory(w http.ResponseWriter, r *http.Request) {
 
 	if streamErr != nil {
 		if !started {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": streamErr.Error()})
+			writeError(w, http.StatusInternalServerError, "history_unavailable", "history unavailable")
 			return
 		}
 		// Headers already went out; the best we can do is cut the body short
 		// so the client sees invalid JSON rather than a truncated-but-valid one.
-		log.Printf("history stream aborted: %v", streamErr)
+		log.Print("history stream aborted")
 		return
 	}
 
@@ -145,29 +157,42 @@ func (h *Handler) handlePostMessage(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxPostBodyBytes)
 	defer r.Body.Close()
 
-	var post model.IncomingPost
-	if err := json.NewDecoder(r.Body).Decode(&post); err != nil {
-		status := http.StatusBadRequest
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			status = http.StatusRequestEntityTooLarge
-		}
-		writeJSON(w, status, map[string]string{"error": "invalid request body"})
+	// Read through EOF so trailing bytes also count towards the limit.
+	body, err := io.ReadAll(r.Body)
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		writeError(w, http.StatusRequestEntityTooLarge, "body_too_large", "request body too large")
 		return
 	}
-
-	if post.Username == "" || post.Content == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "username and content are required"})
+	var post model.IncomingPost
+	if err != nil || json.Unmarshal(body, &post) != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "invalid request body")
 		return
 	}
 
 	result, err := h.service.PostAnonymousMessage(r.Context(), post)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
+	var limited *service.RateLimitError
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, result)
+	case errors.Is(err, service.ErrInvalidPost):
+		writeError(w, http.StatusBadRequest, "invalid_post", "invalid username, content, color or media URL")
+	case errors.Is(err, service.ErrUnknownTarget):
+		writeError(w, http.StatusBadRequest, "unknown_target", "unknown discord target")
+	case errors.Is(err, service.ErrStoreUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "store_unavailable", "unable to reserve serial number")
+	case errors.As(err, &limited):
+		if limited.RetryAfter > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(limited.RetryAfter))
+		}
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "discord rate limit reached")
+	default:
+		writeError(w, http.StatusBadGateway, "delivery_unconfirmed", "discord delivery could not be confirmed")
 	}
+}
 
-	writeJSON(w, http.StatusOK, result)
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, map[string]string{"code": code, "error": message})
 }
 
 func shouldServeStatic(urlPath string) bool {

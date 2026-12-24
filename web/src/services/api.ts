@@ -1,71 +1,85 @@
 import { z } from "zod";
-import { AdvancedInfo, Content } from "../types";
+import type { Content } from "../types";
 
-const IP_API = "https://ipapi.co/json";
-const BACKEND_API =
-  (import.meta.env.DEV ? "http://localhost:8082" : window.location.origin) +
-  "/HideBot/discord";
-const TARGETS_API = `${BACKEND_API}/targets`;
-const DEFAULT_AVATAR =
-  "https://cdn.discordapp.com/avatars/710112845567623238/f377b595ef4e0ea17826d7afbb20633f.webp";
-
-export type DiscordTarget = {
-  id: string;
-  label: string;
-  default?: boolean;
-};
-
-const discordTargetSchema = z.object({
-  id: z.string(),
-  label: z.string(),
+const endpoint = "/HideBot/discord";
+const targetSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
   default: z.boolean().optional(),
 });
+export type DiscordTarget = z.infer<typeof targetSchema>;
 
-const ispResSchema = z.object({
-  ip: z.string().default(""),
-  country_name: z.string().default(""),
-  city: z.string().default(""),
-  org: z.string().default(""),
-  timezone: z.string().default(""),
+export async function getDiscordTargets() {
+  const response = await fetch(endpoint + "/targets", {
+    cache: "no-store",
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new Error("無法取得發送頻道");
+  return z.array(targetSchema).min(1).parse(await response.json());
+}
+
+const receipt = z.object({
+  serialNumber: z.number().int(),
+  historySaved: z.boolean(),
 });
 
-export async function getAdvancedInfo(): Promise<AdvancedInfo> {
-  const response = await fetch(IP_API);
-  const result = (await response.json()) as unknown;
-  const parsed = ispResSchema.safeParse(result);
-  if (!parsed.success) return Promise.reject("cannot retrive IP information");
-  return AdvancedInfo.parse({
-    country: parsed.data.country_name,
-    isp: parsed.data.org,
-    ...parsed.data,
-  });
-}
+export type Notice = {
+  kind: "error" | "success" | "warning";
+  text: string;
+  refreshTargets?: boolean;
+};
 
-export async function sendPost(post: Content) {
-  const payload = {
-    ...post,
-    avatar_url: post.avatar_url || DEFAULT_AVATAR,
+export async function sendPost(post: Content): Promise<Notice> {
+  const unknown: Notice = {
+    kind: "error",
+    text: "無法確認是否已送達，請先查看 Discord 頻道，避免重複發送。",
   };
+  try {
+    const response = await fetch(endpoint, {
+      body: JSON.stringify(post),
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(35000),
+    });
+    if (response.ok) {
+      const result = receipt.safeParse(await response.json());
+      if (!result.success) return unknown;
+      const sent = `已送達 Discord，流水號 #${result.data.serialNumber}。`;
+      return result.data.historySaved
+        ? { kind: "success", text: sent }
+        : { kind: "warning", text: sent + "歷史紀錄未儲存，請勿重送。" };
+    }
 
-  const response = await fetch(BACKEND_API, {
-    body: JSON.stringify(payload),
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-  });
-
-  if (!response.ok) {
-    throw new Error(`post failed with status ${response.status}`);
+    switch (response.status) {
+      case 400: {
+        const error = z.object({ code: z.string() }).safeParse(await response.json());
+        if (error.success && error.data.code === "unknown_target") {
+          return { kind: "error", text: "發送頻道已變更，請重新選擇。", refreshTargets: true };
+        }
+        return { kind: "error", text: "請檢查名稱、內容和圖片網址。" };
+      }
+      case 413:
+        return { kind: "error", text: "資料過大，請縮短訊息或圖片網址。" };
+      case 429: {
+        const delay = Number(response.headers.get("Retry-After"));
+        return {
+          kind: "error",
+          text: delay > 0 && Number.isFinite(delay)
+            ? `發送太頻繁，請在 ${Math.ceil(delay)} 秒後再試。`
+            : "發送太頻繁，請稍後再試。",
+        };
+      }
+      case 503: {
+        const error = z.object({ code: z.literal("store_unavailable") }).safeParse(await response.json());
+        return error.success
+          ? { kind: "error", text: "服務暫時無法使用，請稍後再試。" }
+          : unknown;
+      }
+      default:
+        return unknown;
+    }
+  } catch {
+    // The connection can drop after Discord has already accepted the message.
+    return unknown;
   }
-}
-
-export async function getDiscordTargets(): Promise<DiscordTarget[]> {
-  const response = await fetch(TARGETS_API);
-  if (!response.ok) {
-    throw new Error(`targets failed with status ${response.status}`);
-  }
-
-  const result = (await response.json()) as unknown;
-  return z.array(discordTargetSchema).parse(result);
 }
